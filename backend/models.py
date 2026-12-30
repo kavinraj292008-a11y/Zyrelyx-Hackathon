@@ -78,3 +78,22 @@ class RoomState(BaseModel):
     round_count: int = Field(default=0, ge=0)
     leaks_blocked: int = Field(default=0, ge=0)
     status: RoomStatus = "waiting"
+
+
+class PrivateScore(BaseModel):
+    """Strictly private mediator evaluation score for a single proposal."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str
+    proposal_id: str
+    score: int = Field(ge=0, le=10)
+    private_reason: str
+
+
+class PrivateScoreBatch(BaseModel):
+    """Structured LLM output wrapper for batch private proposal scoring."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scores: list[PrivateScore] = Field(default_factory=list)
