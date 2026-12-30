@@ -178,8 +178,10 @@ export default function App() {
 
   if (restoringRoom) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-cream text-ink">
-        <p className="font-mono text-sm text-ink/70">Loading room…</p>
+      <div className="flex min-h-screen items-center justify-center bg-[#E9E0C7] text-[#292D27]">
+        <p className="font-mono text-xs uppercase tracking-wider text-[#5A5F55]">
+          Opening room…
+        </p>
       </div>
     );
   }

@@ -1,14 +1,5 @@
 import { useState, type FormEvent } from "react";
-import {
-  ArrowRight,
-  Lock,
-  Play,
-  Plus,
-  ShieldCheck,
-  Sparkles,
-  WifiOff,
-  Zap,
-} from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import type { DemoPresetSummary, HealthResponse } from "../types";
 
 interface LandingViewProps {
@@ -40,6 +31,7 @@ export default function LandingView({
   onCreateRoom,
   onJoinRoom,
 }: LandingViewProps) {
+  const [roomTab, setRoomTab] = useState<"create" | "join">("create");
   const [topic, setTopic] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [creating, setCreating] = useState(false);
@@ -69,144 +61,248 @@ export default function LandingView({
     }
   }
 
+  const createDisabled = creating || !topic.trim();
+  const joinDisabled = joining || !joinCode.trim();
+
   return (
-    <div className="min-h-screen bg-cream text-ink">
-      <header className="border-b border-sand bg-ivory">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-ink text-ivory">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="font-serif text-xl font-semibold tracking-tight text-ink">
-                VaultPlan
-              </h1>
-              <p className="text-sm text-ink/70">
-                Private budgets stay sealed. Only fair compromises hit the board.
-              </p>
-            </div>
+    <div className="min-h-screen bg-[#E9E0C7] text-[#292D27]">
+      <header className="rule-b bg-[#E9E0C7]">
+        <div className="mx-auto flex h-14 max-w-[1360px] items-center justify-between px-6 lg:px-10">
+          <div className="flex items-center gap-2.5">
+            <span className="font-serif text-[24px] font-semibold tracking-tight text-[#292D27]">
+              BlameMyBot
+            </span>
+            <span className="h-2 w-2 bg-[#C1A33A]" aria-hidden="true" />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 font-mono text-xs text-[#5A5F55]">
             {health ? (
-              <span className="inline-flex items-center gap-2 rounded-full border border-sage/30 bg-sage-soft px-3.5 py-1.5 text-xs font-medium text-sage">
-                <span className="h-2 w-2 rounded-full bg-sage" />
-                {health.llm_configured
-                  ? `Live Gemini Ready · ${health.venue_provider.replace("_", " ")}`
-                  : `Simulated Mode · ${health.venue_provider.replace("_", " ")}`}
-              </span>
+              <>
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    health.llm_configured ? "bg-[#3A543B]" : "bg-[#C1A33A]"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="text-[#292D27]">
+                  {health.llm_configured
+                    ? "Live Gemini Ready"
+                    : "Simulated Mode"}
+                </span>
+              </>
             ) : wakingUp ? (
-              <span className="inline-flex items-center gap-2 rounded-full border border-sand bg-cream px-3.5 py-1.5 text-xs font-medium text-ink/80">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-clay" />
-                Waking up backend server (free tier may take ~30s)...
-              </span>
+              <>
+                <span
+                  className="pulse-dot h-2 w-2 rounded-full bg-[#C1A33A]"
+                  aria-hidden="true"
+                />
+                <span>Waking server (~30s)…</span>
+              </>
             ) : (
-              <span className="inline-flex items-center gap-2 rounded-full border border-clay/40 bg-clay-soft px-3.5 py-1.5 text-xs font-medium text-clay-dark">
-                <WifiOff className="h-3.5 w-3.5" />
-                Backend offline
-              </span>
+              <>
+                <span
+                  className="h-2 w-2 rounded-full bg-[#9E472A]"
+                  aria-hidden="true"
+                />
+                <span className="text-[#9E472A]">Backend offline</span>
+              </>
             )}
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-6 py-10">
-        {(backendError || actionError) && (
-          <div
-            role="alert"
-            className="mb-8 rounded-lg border border-clay/60 bg-clay-soft px-4 py-3 text-sm font-medium text-clay-dark"
-          >
-            {actionError ?? backendError}
-          </div>
-        )}
+      <main className="mx-auto grid max-w-[1360px] grid-cols-1 gap-12 overflow-x-clip px-6 py-12 lg:min-h-[calc(100vh-3.5rem)] lg:grid-cols-[minmax(0,42%)_minmax(0,58%)] lg:items-center lg:gap-12 lg:px-10 lg:py-10">
+        <section className="flex min-w-0 flex-col justify-center">
+          <h1 className="font-serif text-[clamp(2.8rem,4.6vw,4.25rem)] font-medium leading-[1.03] tracking-tight text-[#292D27]">
+            Let your bot say <em className="font-serif italic">no.</em>
+          </h1>
 
-        <section aria-labelledby="demo-heading" className="mb-10">
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="mb-1 flex items-center gap-1.5 font-mono text-xs font-medium uppercase tracking-wider text-sage">
-                <Lock className="h-3.5 w-3.5" />
-                1-Click Demo Mode
-              </p>
-              <h2
-                id="demo-heading"
-                className="font-serif text-3xl font-semibold tracking-tight text-ink"
-              >
-                Watch private agents negotiate live
-              </h2>
+          <p className="mt-5 max-w-md text-[16px] leading-relaxed text-[#5A5F55]">
+            Private agents negotiate group plans without exposing your budget or
+            dealbreakers.
+          </p>
+
+          {(backendError || actionError) && (
+            <div
+              role="alert"
+              className="mt-6 border-l-[3px] border-[#9E472A] bg-[#F3ECDA] px-4 py-2.5 text-sm text-[#9E472A]"
+            >
+              {actionError ?? backendError}
             </div>
+          )}
+
+          <div className="rule-t mt-9 pt-6">
+            <div
+              role="tablist"
+              aria-label="Room entry"
+              className="flex items-center gap-6"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={roomTab === "create"}
+                onClick={() => setRoomTab("create")}
+                className={`border-b-2 pb-1.5 font-mono text-xs uppercase tracking-wider transition-colors ${
+                  roomTab === "create"
+                    ? "border-[#292D27] font-semibold text-[#292D27]"
+                    : "border-transparent text-[#5A5F55] hover:text-[#292D27]"
+                }`}
+              >
+                Create Room
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={roomTab === "join"}
+                onClick={() => setRoomTab("join")}
+                className={`border-b-2 pb-1.5 font-mono text-xs uppercase tracking-wider transition-colors ${
+                  roomTab === "join"
+                    ? "border-[#292D27] font-semibold text-[#292D27]"
+                    : "border-transparent text-[#5A5F55] hover:text-[#292D27]"
+                }`}
+              >
+                Join by Code
+              </button>
+            </div>
+
+            {roomTab === "create" ? (
+              <form
+                onSubmit={handleCreateSubmit}
+                className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end"
+              >
+                <input
+                  id="room-topic"
+                  type="text"
+                  aria-label="Room topic"
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  placeholder="Saturday dinner in Chennai"
+                  className="min-w-0 flex-1 border-0 border-b border-[#292D27]/35 bg-[#F3ECDA] px-3 py-2.5 text-[15px] text-[#292D27] placeholder-[#5A5F55]/65 focus:border-[#292D27] focus:outline-none"
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={createDisabled}
+                  className={`inline-flex shrink-0 items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium transition-colors ${
+                    createDisabled
+                      ? "cursor-not-allowed bg-[#292D27]/20 text-[#292D27]/55"
+                      : "cursor-pointer bg-[#292D27] text-[#E9E0C7] hover:bg-[#3A543B]"
+                  }`}
+                >
+                  {creating ? "Creating…" : "Create"}
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </form>
+            ) : (
+              <form
+                onSubmit={handleJoinSubmit}
+                className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end"
+              >
+                <input
+                  id="room-code"
+                  type="text"
+                  aria-label="Room code"
+                  maxLength={10}
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                  placeholder="PLAN42"
+                  className="min-w-0 flex-1 border-0 border-b border-[#292D27]/35 bg-[#F3ECDA] px-3 py-2.5 font-mono text-[15px] uppercase tracking-[0.2em] text-[#292D27] placeholder-[#5A5F55]/65 focus:border-[#292D27] focus:outline-none"
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={joinDisabled}
+                  className={`inline-flex shrink-0 items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium transition-colors ${
+                    joinDisabled
+                      ? "cursor-not-allowed bg-[#292D27]/20 text-[#292D27]/55"
+                      : "cursor-pointer bg-[#292D27] text-[#E9E0C7] hover:bg-[#3A543B]"
+                  }`}
+                >
+                  {joining ? "Joining…" : "Enter"}
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </form>
+            )}
+          </div>
+        </section>
+
+        <section
+          aria-labelledby="demo-ledger-heading"
+          className="flex min-w-0 flex-col justify-center"
+        >
+          <div className="rule-b flex flex-wrap items-center justify-between gap-3 pb-3.5">
+            <h2
+              id="demo-ledger-heading"
+              className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#5A5F55]"
+            >
+              Instant Demo Dossiers
+            </h2>
 
             <div
               role="group"
               aria-label="Execution mode"
-              className="inline-flex rounded-lg border border-sand bg-ivory p-1"
+              className="rule-all inline-flex rounded-sm bg-[#F3ECDA] p-0.5 font-mono text-[11px]"
             >
               <button
                 type="button"
                 onClick={() => onToggleMock(false)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                className={`px-3 py-1 transition-colors ${
                   !useMock
-                    ? "bg-ink text-ivory"
-                    : "text-ink/70 hover:text-ink"
+                    ? "bg-[#292D27] font-semibold text-[#E9E0C7]"
+                    : "bg-transparent text-[#5A5F55] hover:text-[#292D27]"
                 }`}
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                Live Gemini Agents
+                Live Gemini
               </button>
               <button
                 type="button"
                 onClick={() => onToggleMock(true)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                className={`px-3 py-1 transition-colors ${
                   useMock
-                    ? "bg-ink text-ivory"
-                    : "text-ink/70 hover:text-ink"
+                    ? "bg-[#292D27] font-semibold text-[#E9E0C7]"
+                    : "bg-transparent text-[#5A5F55] hover:text-[#292D27]"
                 }`}
               >
-                <Zap className="h-3.5 w-3.5" />
-                Fast Simulated Demo
+                Simulated
               </button>
             </div>
           </div>
 
           {presetsLoading ? (
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+            <div className="divide-y divide-[rgba(41,45,39,0.18)]">
               {[0, 1, 2].map((idx) => (
-                <div
-                  key={idx}
-                  className="h-60 animate-pulse rounded-xl border border-sand bg-ivory p-6"
-                />
+                <div key={idx} className="h-28 animate-pulse py-6" />
               ))}
             </div>
           ) : presets.length === 0 ? (
-            <div className="rounded-xl border border-sand bg-ivory p-8 text-center text-sm text-ink/70">
-              No demo presets available. Start the FastAPI backend on port 8000 and refresh.
-            </div>
+            <p className="rule-b py-8 font-mono text-xs text-[#5A5F55]">
+              Waiting for demo dossiers from the API server.
+            </p>
           ) : (
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-              {presets.map((preset) => {
+            <ol className="rule-b divide-y divide-[rgba(41,45,39,0.18)]">
+              {presets.map((preset, index) => {
+                const num = String(index + 1).padStart(2, "0");
                 const isBusy = busyPresetId === preset.preset_id;
+                const siblingBusy = busyPresetId !== null && !isBusy;
                 return (
-                  <article
+                  <li
                     key={preset.preset_id}
-                    className="flex flex-col justify-between rounded-xl border border-sand bg-ivory p-6 transition-colors hover:border-ink/35"
+                    className="flex flex-col gap-4 px-2 py-6 transition-colors hover:bg-[#F3ECDA] sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <div>
-                      <h3 className="font-serif text-xl font-semibold text-ink">
-                        {preset.title}
-                      </h3>
-                      <p className="mt-2 text-[15px] text-ink/75">
-                        {preset.description}
-                      </p>
-
-                      <div className="mt-5 flex flex-wrap gap-2">
-                        {preset.participant_names.map((name) => (
-                          <span
-                            key={name}
-                            className="inline-flex items-center gap-1 rounded-full border border-sand bg-cream px-2.5 py-1 font-mono text-xs font-medium text-ink"
-                          >
-                            <Lock className="h-3 w-3 text-ink/60" />
-                            {name}
-                          </span>
-                        ))}
+                    <div className="flex min-w-0 items-start gap-4">
+                      <span className="mt-1 shrink-0 font-mono text-xs font-medium text-[#5A5F55]">
+                        {num}
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="font-serif text-[22px] font-medium leading-snug text-[#292D27]">
+                          {preset.title}
+                        </h3>
+                        <p className="mt-1 max-w-lg text-[15px] text-[#5A5F55]">
+                          {preset.description}
+                        </p>
+                        <p className="mt-2 font-mono text-[11px] uppercase tracking-wider text-[#5A5F55]">
+                          {preset.participant_names.join(" · ")}
+                        </p>
                       </div>
                     </div>
 
@@ -214,95 +310,20 @@ export default function LandingView({
                       type="button"
                       disabled={busyPresetId !== null}
                       onClick={() => onLaunchPreset(preset.preset_id)}
-                      className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-clay px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-[#dc7c5f] disabled:cursor-not-allowed disabled:opacity-60"
+                      className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 text-sm font-semibold transition-opacity ${
+                        siblingBusy
+                          ? "cursor-not-allowed bg-[#292D27]/20 text-[#292D27]/55"
+                          : "cursor-pointer bg-[#C1A33A] text-[#292D27] hover:opacity-90"
+                      }`}
                     >
-                      <Play className="h-4 w-4 fill-current" />
-                      {isBusy
-                        ? "Launching Room…"
-                        : useMock
-                        ? "Run Simulated Demo"
-                        : "Run Live Demo"}
+                      {isBusy ? "Opening…" : "Launch"}
+                      <ArrowRight className="h-4 w-4" />
                     </button>
-                  </article>
+                  </li>
                 );
               })}
-            </div>
+            </ol>
           )}
-        </section>
-
-        <section
-          aria-labelledby="custom-room-heading"
-          className="rounded-xl border border-sand bg-ivory p-6"
-        >
-          <div className="mb-4">
-            <h2
-              id="custom-room-heading"
-              className="font-serif text-xl font-semibold text-ink"
-            >
-              Custom Room
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_auto_auto] lg:items-end">
-            <form onSubmit={handleCreateSubmit} className="flex flex-col gap-2 sm:flex-row sm:items-end">
-              <div className="flex-1">
-                <label
-                  htmlFor="room-topic"
-                  className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-ink/65"
-                >
-                  Create a New Room
-                </label>
-                <input
-                  id="room-topic"
-                  type="text"
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                  placeholder="e.g., Saturday dinner in Chennai"
-                  className="w-full rounded-lg border border-sand bg-cream px-3.5 py-2.5 text-[15px] text-ink placeholder:text-ink/40"
-                  required
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={creating || !topic.trim()}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-ink px-5 py-2.5 text-sm font-semibold text-ivory transition-colors hover:bg-ink/90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <Plus className="h-4 w-4" />
-                {creating ? "Creating…" : "Create Room"}
-              </button>
-            </form>
-
-            <div className="hidden h-10 w-px bg-sand lg:block" aria-hidden="true" />
-
-            <form onSubmit={handleJoinSubmit} className="flex flex-col gap-2 sm:flex-row sm:items-end">
-              <div>
-                <label
-                  htmlFor="room-code"
-                  className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-ink/65"
-                >
-                  Join by Code
-                </label>
-                <input
-                  id="room-code"
-                  type="text"
-                  maxLength={10}
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  placeholder="PLAN42"
-                  className="w-full rounded-lg border border-sand bg-cream px-3.5 py-2.5 font-mono text-[15px] uppercase tracking-widest text-ink placeholder:text-ink/40 sm:w-40"
-                  required
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={joining || !joinCode.trim()}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-ink bg-transparent px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-ink hover:text-ivory disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {joining ? "Joining…" : "Join"}
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </form>
-          </div>
         </section>
       </main>
     </div>

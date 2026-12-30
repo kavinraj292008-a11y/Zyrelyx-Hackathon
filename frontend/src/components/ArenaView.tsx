@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -9,14 +9,17 @@ import {
   Eye,
   EyeOff,
   Lock,
-  Play,
   Plus,
-  Scale,
   ShieldAlert,
   ShieldCheck,
   Unlock,
 } from "lucide-react";
-import { getRoomWsUrl, revealAudit, startNegotiation } from "../api";
+import {
+  getRoomWsUrl,
+  revealAudit,
+  startNegotiation,
+  submitVault,
+} from "../api";
 import type {
   AgentThinkingEvent,
   FirewallEvent,
@@ -28,9 +31,9 @@ import type {
   RoomState,
   RoomStatus,
   SealedVaultSummary,
+  SecretVault,
   WsEvent,
 } from "../types";
-import VaultFormModal from "./VaultFormModal";
 
 type FeedItem =
   | { kind: "move"; key: string; move: PublicMove }
@@ -57,26 +60,55 @@ function formatInr(amount: number): string {
   return `₹${amount.toLocaleString("en-IN")}`;
 }
 
-function actionStyle(action: MoveAction): string {
-  switch (action) {
-    case "ACCEPT":
-      return "border-sage/30 bg-sage-soft text-sage";
-    case "COUNTER":
-      return "border-clay/50 bg-clay-soft text-clay-dark";
-    case "REJECT":
-      return "border-clay/60 bg-clay-soft text-clay-dark";
-    case "PROPOSE":
-    default:
-      return "border-ink/20 bg-cream text-ink";
-  }
-}
-
 function moveKey(move: PublicMove): string {
   return `move|${move.round_number}|${move.user_id}|${move.action}|${move.proposal?.proposal_id ?? ""}|${move.public_message}`;
 }
 
 function firewallKey(event: FirewallEvent): string {
   return `fw|${event.round_number}|${event.user_id}|${event.resolved_by}|${event.violation_categories.join(",")}`;
+}
+
+function buildUniqueUserId(
+  displayName: string,
+  existingVaults: SealedVaultSummary[]
+): string {
+  const base =
+    displayName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "member";
+  const taken = new Set(existingVaults.map((v) => v.user_id));
+  if (!taken.has(base)) return base;
+  let counter = 2;
+  while (taken.has(`${base}-${counter}`)) {
+    counter += 1;
+  }
+  return `${base}-${counter}`;
+}
+
+function parseCsvList(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function articleFor(word: string): string {
+  return /^[aeiou]/i.test(word) ? "an" : "a";
+}
+
+function actionColor(action: MoveAction): string {
+  switch (action) {
+    case "ACCEPT":
+      return "text-[#3A543B]";
+    case "COUNTER":
+      return "text-[#292D27]";
+    case "REJECT":
+      return "text-[#9E472A]";
+    case "PROPOSE":
+    default:
+      return "text-[#5A5F55]";
+  }
 }
 
 export default function ArenaView({
@@ -112,18 +144,25 @@ export default function ArenaView({
   const [firewallPulse, setFirewallPulse] = useState(false);
   const [useMock, setUseMock] = useState(initialUseMock);
   const [starting, setStarting] = useState(false);
-  const [wsConnected, setWsConnected] = useState(false);
 
   const [revealData, setRevealData] = useState<RevealAuditResponse | null>(null);
   const [revealVisible, setRevealVisible] = useState(false);
   const [revealLoading, setRevealLoading] = useState(false);
   const [revealError, setRevealError] = useState<string | null>(null);
 
-  const [vaultModalOpen, setVaultModalOpen] = useState(
+  const [vaultFormOpen, setVaultFormOpen] = useState(
     !autoStartDemo &&
       initialSnapshot.room_state.status === "waiting" &&
       initialSnapshot.sealed_vaults.length === 0
   );
+  const [vName, setVName] = useState("");
+  const [vBudget, setVBudget] = useState("");
+  const [vDealbreakers, setVDealbreakers] = useState("");
+  const [vPreferences, setVPreferences] = useState("");
+  const [vNotes, setVNotes] = useState("");
+  const [vSubmitting, setVSubmitting] = useState(false);
+  const [vError, setVError] = useState<string | null>(null);
+  const [vSealedFlash, setVSealedFlash] = useState<string | null>(null);
 
   const startedRef = useRef(false);
   const seenKeysRef = useRef<Set<string>>(new Set());
@@ -185,7 +224,7 @@ export default function ArenaView({
         window.clearTimeout(pulseTimerRef.current);
       }
     };
-    // Run only once on mount for the initial room snapshot.
+    // Hydrate once per room mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId]);
 
@@ -195,7 +234,6 @@ export default function ArenaView({
 
     ws.onopen = () => {
       if (cancelled) return;
-      setWsConnected(true);
       setStreamError(null);
       if (autoStartDemo && !startedRef.current) {
         startedRef.current = true;
@@ -302,14 +340,9 @@ export default function ArenaView({
 
     ws.onerror = () => {
       if (!cancelled) {
-        setWsConnected(false);
-        setStreamError("WebSocket connection error. Verify the backend is running.");
-      }
-    };
-
-    ws.onclose = () => {
-      if (!cancelled) {
-        setWsConnected(false);
+        setStreamError(
+          "Connection interrupted. Check that the API server is running."
+        );
       }
     };
 
@@ -329,9 +362,62 @@ export default function ArenaView({
     try {
       await navigator.clipboard.writeText(roomId);
       setCopiedCode(true);
-      window.setTimeout(() => setCopiedCode(false), 1600);
+      window.setTimeout(() => setCopiedCode(false), 1500);
     } catch {
-      // Clipboard API may be blocked outside secure contexts.
+      // Clipboard may be restricted outside HTTPS/localhost.
+    }
+  }
+
+  async function handleSealVault(event: FormEvent) {
+    event.preventDefault();
+    setVError(null);
+    setVSealedFlash(null);
+
+    const cleanedName = vName.trim();
+    const parsedBudget = Number(vBudget);
+    if (!cleanedName) {
+      setVError("Display name is required.");
+      return;
+    }
+    if (!Number.isFinite(parsedBudget) || parsedBudget < 0) {
+      setVError("Enter a valid INR budget.");
+      return;
+    }
+
+    const vault: SecretVault = {
+      user_id: buildUniqueUserId(cleanedName, sealedVaults),
+      display_name: cleanedName,
+      max_budget_inr: Math.round(parsedBudget),
+      hard_dealbreakers: parseCsvList(vDealbreakers),
+      soft_preferences: parseCsvList(vPreferences),
+      secret_notes: vNotes.trim(),
+    };
+
+    setVSubmitting(true);
+    try {
+      const res = await submitVault(roomId, vault);
+      setVName("");
+      setVBudget("");
+      setVDealbreakers("");
+      setVPreferences("");
+      setVNotes("");
+      setVSealedFlash(`${res.display_name} sealed.`);
+      setSealedVaults((prev) =>
+        prev.some((v) => v.user_id === res.user_id)
+          ? prev
+          : [
+              ...prev,
+              {
+                user_id: res.user_id,
+                display_name: res.display_name,
+                vault_locked: true,
+              },
+            ]
+      );
+    } catch (err) {
+      setVError(err instanceof Error ? err.message : "Could not seal vault.");
+    } finally {
+      setVSubmitting(false);
     }
   }
 
@@ -341,6 +427,7 @@ export default function ArenaView({
     setStreamError(null);
     startedRef.current = true;
     try {
+      setVaultFormOpen(false);
       await startNegotiation(roomId, useMock);
     } catch (err) {
       startedRef.current = false;
@@ -370,56 +457,23 @@ export default function ArenaView({
       setRevealVisible(true);
     } catch (err) {
       setRevealError(
-        err instanceof Error ? err.message : "Failed to load reveal audit."
+        err instanceof Error ? err.message : "Failed to load audit."
       );
     } finally {
       setRevealLoading(false);
     }
   }
 
-  function participantStatus(userId: string): { label: string; className: string } {
-    if (activeThinking?.user_id === userId) {
-      return {
-        label: "Thinking…",
-        className: "border-clay/50 bg-clay-soft text-clay-dark",
-      };
-    }
-    if (roomState.status === "consensus") {
-      return {
-        label: "Accepted",
-        className: "border-sage/30 bg-sage-soft text-sage",
-      };
-    }
+  function participantStatus(userId: string): string {
+    if (activeThinking?.user_id === userId) return "Thinking…";
+    if (roomState.status === "consensus") return "Accepted";
     const currentId = roomState.current_proposal?.proposal_id;
-    if (currentId && acceptances[userId] === currentId) {
-      return {
-        label: "Accepted",
-        className: "border-sage/30 bg-sage-soft text-sage",
-      };
-    }
+    if (currentId && acceptances[userId] === currentId) return "Accepted";
     const last = latestActionByUser[userId];
-    if (last === "COUNTER") {
-      return {
-        label: "Countered",
-        className: "border-clay/50 bg-clay-soft text-clay-dark",
-      };
-    }
-    if (last === "REJECT") {
-      return {
-        label: "Rejected",
-        className: "border-clay/60 bg-clay-soft text-clay-dark",
-      };
-    }
-    if (last === "PROPOSE") {
-      return {
-        label: "Proposed",
-        className: "border-ink/25 bg-cream text-ink",
-      };
-    }
-    return {
-      label: "Waiting",
-      className: "border-sand bg-cream text-ink/60",
-    };
+    if (last === "COUNTER") return "Countered";
+    if (last === "REJECT") return "Rejected";
+    if (last === "PROPOSE") return "Proposed";
+    return "Sealed";
   }
 
   const displayRound =
@@ -428,212 +482,185 @@ export default function ArenaView({
       : Math.max(roomState.round_count, activeThinking?.round_number ?? 1);
   const effectiveMaxRounds = Math.max(maxRounds, displayRound);
   const currentProposal = roomState.current_proposal;
-
+  const startDisabled = starting || sealedVaults.length < 2;
   const revealByUser = new Map(
     (revealData?.participants ?? []).map((item) => [item.vault.user_id, item])
   );
 
   return (
-    <div className="min-h-screen bg-cream text-ink">
-      <header className="sticky top-0 z-20 border-b border-sand bg-ivory">
-        <div className="mx-auto max-w-[1440px] px-5 py-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex min-w-0 items-center gap-3">
-              <button
-                type="button"
-                onClick={onBack}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sand bg-cream px-3 py-1.5 text-sm font-medium text-ink transition-colors hover:border-ink/40"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Lobby
-              </button>
-              <div className="min-w-0">
-                <h1 className="truncate font-serif text-xl font-semibold text-ink">
-                  {roomState.topic}
-                </h1>
-                <div className="mt-0.5 flex flex-wrap items-center gap-2.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={handleCopyCode}
-                    className="inline-flex items-center gap-1.5 rounded border border-sand bg-cream px-2 py-0.5 font-mono font-medium tracking-widest text-ink transition-colors hover:border-ink/40"
-                    title="Copy room code"
-                  >
-                    {roomId}
-                    {copiedCode ? (
-                      <Check className="h-3 w-3 text-sage" />
-                    ) : (
-                      <Copy className="h-3 w-3 text-ink/60" />
-                    )}
-                  </button>
-                  <span className="font-mono text-ink/70">
-                    Round {displayRound} / {effectiveMaxRounds}
-                  </span>
-                  <span
-                    className={`inline-flex items-center gap-1.5 font-mono ${
-                      wsConnected ? "text-sage" : "text-ink/55"
-                    }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        wsConnected ? "bg-sage" : "bg-sand"
-                      }`}
-                    />
-                    {wsConnected ? "Live" : "Connecting"}
-                  </span>
-                </div>
+    <div className="min-h-screen bg-[#E9E0C7] text-[#292D27]">
+      <header
+        className="rule-b sticky top-0 z-30 bg-[#E9E0C7]"
+        style={{ backgroundColor: "#E9E0C7" }}
+      >
+        <div className="mx-auto flex min-h-[58px] max-w-[1440px] flex-wrap items-center justify-between gap-4 px-5 py-2.5 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back to lobby"
+              className="inline-flex shrink-0 items-center gap-1 text-sm text-[#5A5F55] transition-colors hover:text-[#292D27]"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <div className="hidden items-center gap-1.5 sm:flex">
+              <span className="font-serif text-lg font-semibold text-[#292D27]">
+                BlameMyBot
+              </span>
+              <span className="h-1.5 w-1.5 bg-[#C1A33A]" aria-hidden="true" />
+            </div>
+            <span className="hidden text-[#292D27]/25 sm:inline" aria-hidden="true">
+              /
+            </span>
+            <h1 className="truncate font-serif text-lg font-medium text-[#292D27]">
+              {roomState.topic}
+            </h1>
+            <button
+              type="button"
+              onClick={handleCopyCode}
+              title="Copy room code"
+              className="rule-all inline-flex shrink-0 items-center gap-1.5 bg-[#F3ECDA] px-2 py-0.5 font-mono text-[11px] font-medium tracking-[0.14em] text-[#292D27] transition-colors hover:border-[#292D27]"
+            >
+              {roomId}
+              {copiedCode ? (
+                <Check className="h-3 w-3 text-[#3A543B]" />
+              ) : (
+                <Copy className="h-3 w-3 text-[#5A5F55]" />
+              )}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5">
+            <span className="font-mono text-xs text-[#5A5F55]">
+              Round{" "}
+              <span className="font-semibold text-[#292D27]">
+                {displayRound} / {effectiveMaxRounds}
+              </span>
+            </span>
+
+            <div className="flex items-center gap-2.5">
+              <div className="h-1.5 w-24 overflow-hidden bg-[#292D27]/15">
+                <div
+                  className="h-full bg-[#3A543B] transition-all duration-500 ease-out"
+                  style={{
+                    width: `${Math.min(100, Math.max(0, consensusPercent))}%`,
+                  }}
+                />
               </div>
+              <span className="font-mono text-xs font-semibold text-[#3A543B]">
+                {consensusPercent}%
+              </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4">
-              <div className="w-44">
-                <div className="mb-1 flex items-center justify-between text-xs font-medium">
-                  <span className="text-ink/70">Consensus</span>
-                  <span className="font-mono font-semibold text-sage">
-                    {consensusPercent}%
-                  </span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-sand/70">
-                  <div
-                    className="h-full rounded-full bg-sage transition-all duration-500 ease-out"
-                    style={{ width: `${Math.min(100, Math.max(0, consensusPercent))}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-sage/30 bg-sage-soft px-3 py-1 font-mono text-xs font-semibold text-sage">
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  0 Public Leaks
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-xs font-semibold transition-colors ${
-                    roomState.leaks_blocked > 0
-                      ? "border-clay bg-clay-soft text-clay-dark"
-                      : "border-sand bg-cream text-ink/65"
-                  } ${firewallPulse ? "firewall-pulse" : ""}`}
-                >
-                  <ShieldAlert className="h-3.5 w-3.5" />
-                  {roomState.leaks_blocked} Intercepted
-                </span>
-              </div>
-            </div>
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                roomState.leaks_blocked > 0
+                  ? "bg-[#C1A33A] text-[#292D27]"
+                  : "rule-all bg-[#F3ECDA] text-[#292D27]"
+              } ${firewallPulse ? "firewall-pulse" : ""}`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              0 Leaks · {roomState.leaks_blocked} Blocked
+            </span>
           </div>
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-[1440px] flex-col gap-6 px-5 py-6 lg:flex-row">
-        <aside className="w-full shrink-0 space-y-4 lg:w-[32%] lg:min-w-[320px] lg:max-w-[420px]">
-          <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-2 font-serif text-xl font-semibold text-ink">
-              <Lock className="h-4 w-4 text-sage" />
-              Secret Vaults
+      <div className="mx-auto flex max-w-[1440px] flex-col md:min-h-[calc(100vh-58px)] md:flex-row">
+        <aside className="rule-b w-full shrink-0 px-5 py-6 md:w-[32%] md:min-w-[260px] md:max-w-[380px] md:border-b-0 md:border-r md:border-[rgba(41,45,39,0.18)] lg:px-7">
+          <div className="rule-b flex items-center justify-between pb-3">
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#5A5F55]">
+              Participant Vaults
             </h2>
-            <span className="font-mono text-xs text-ink/60">
-              {sealedVaults.length} sealed
+            <span className="font-mono text-[11px] text-[#5A5F55]">
+              {sealedVaults.length}
             </span>
           </div>
 
           {revealVisible && revealData && (
-            <div className="rounded-xl border border-sage/40 bg-sage-soft px-4 py-3 text-sm text-sage">
-              <p className="flex items-center gap-2 font-semibold">
-                <ShieldCheck className="h-4 w-4 shrink-0" />
+            <div className="rule-b flex items-center gap-2 py-3 font-mono text-xs font-medium text-[#3A543B]">
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+              <span>
                 {revealData.zero_leaks_verified
-                  ? "Zero-Leak Audit Verified"
-                  : "Audit Complete — Review Flags"}
-              </p>
-              <p className="mt-0.5 font-mono text-xs">
-                {revealData.leaks_blocked} blocked by firewall · 0 reached public board
-              </p>
+                  ? "Zero-Leak Audit Passed"
+                  : "Audit Complete — Review Flags"}{" "}
+                · {revealData.leaks_blocked}{" "}
+                {revealData.leaks_blocked === 1 ? "Intercept" : "Intercepts"}{" "}
+                Blocked
+              </span>
             </div>
           )}
 
           {revealError && (
-            <div
-              role="alert"
-              className="rounded-lg border border-clay/60 bg-clay-soft px-3.5 py-2.5 text-sm font-medium text-clay-dark"
-            >
+            <p role="alert" className="rule-b py-3 text-xs font-medium text-[#9E472A]">
               {revealError}
-            </div>
+            </p>
           )}
 
-          <div className="space-y-3">
-            {sealedVaults.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-sand bg-ivory p-5 text-center text-sm text-ink/65">
-                No vaults sealed yet. Add at least 2 participants to start.
-              </div>
-            ) : (
-              sealedVaults.map((vaultSummary) => {
-                const statusInfo = participantStatus(vaultSummary.user_id);
+          {sealedVaults.length === 0 ? (
+            <p className="rule-b py-6 text-sm text-[#5A5F55]">
+              No participants sealed yet.
+            </p>
+          ) : (
+            <ul className="rule-b divide-y divide-[rgba(41,45,39,0.18)]">
+              {sealedVaults.map((vaultSummary) => {
+                const statusLabel = participantStatus(vaultSummary.user_id);
                 const revealed = revealVisible
                   ? revealByUser.get(vaultSummary.user_id)
                   : undefined;
 
                 return (
-                  <article
-                    key={vaultSummary.user_id}
-                    className={`rounded-xl border p-4 transition-colors ${
-                      revealed
-                        ? "border-sage/40 bg-ivory"
-                        : "border-sand bg-ivory"
-                    }`}
-                  >
+                  <li key={vaultSummary.user_id} className="py-4">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         {revealed ? (
-                          <Unlock className="h-4 w-4 text-sage" />
+                          <Unlock className="h-3.5 w-3.5 text-[#3A543B]" />
                         ) : (
-                          <Lock className="h-4 w-4 text-ink/55" />
+                          <Lock className="h-3.5 w-3.5 text-[#5A5F55]" />
                         )}
-                        <h3 className="font-semibold text-ink">
+                        <span className="font-medium text-[#292D27]">
                           {vaultSummary.display_name}
-                        </h3>
+                        </span>
                       </div>
                       <span
-                        className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusInfo.className}`}
+                        className={`font-mono text-[11px] font-medium ${
+                          statusLabel === "Accepted"
+                            ? "text-[#3A543B]"
+                            : statusLabel === "Thinking…"
+                            ? "text-[#292D27]"
+                            : statusLabel === "Rejected"
+                            ? "text-[#9E472A]"
+                            : "text-[#5A5F55]"
+                        }`}
                       >
-                        {statusInfo.label}
+                        {statusLabel}
                       </span>
                     </div>
 
                     {revealed ? (
-                      <div className="mt-3 space-y-2 border-t border-sand/70 pt-3 text-sm">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold uppercase tracking-wider text-ink/60">
-                            Max Budget
-                          </span>
-                          <span className="font-mono font-semibold text-ink">
-                            {formatInr(revealed.vault.max_budget_inr)} cap
-                          </span>
-                        </div>
-
+                      <div className="mt-3 space-y-2 pl-[22px] text-sm">
+                        <p className="font-mono text-sm font-semibold text-[#292D27]">
+                          {formatInr(revealed.vault.max_budget_inr)} cap
+                        </p>
                         {revealed.vault.hard_dealbreakers.length > 0 && (
-                          <div>
-                            <span className="block text-xs font-semibold uppercase tracking-wider text-ink/60">
-                              Dealbreakers
+                          <p className="text-[13px] text-[#5A5F55]">
+                            <span className="font-mono text-[10px] uppercase tracking-wider text-[#292D27]">
+                              Dealbreakers:{" "}
                             </span>
-                            <p className="mt-0.5 text-ink/85">
-                              {revealed.vault.hard_dealbreakers.join(", ")}
-                            </p>
-                          </div>
+                            {revealed.vault.hard_dealbreakers.join(", ")}
+                          </p>
                         )}
-
                         {revealed.vault.secret_notes && (
-                          <div>
-                            <span className="block text-xs font-semibold uppercase tracking-wider text-ink/60">
-                              Secret Notes
-                            </span>
-                            <p className="mt-0.5 italic text-ink/75">
-                              “{revealed.vault.secret_notes}”
-                            </p>
-                          </div>
+                          <p className="font-serif text-[14px] italic text-[#5A5F55]">
+                            “{revealed.vault.secret_notes}”
+                          </p>
                         )}
-
-                        <div className="flex flex-wrap gap-2 pt-1.5">
+                        <div className="flex flex-wrap items-center gap-4 pt-1 font-mono text-[11px] font-medium">
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                            className={`inline-flex items-center gap-1 ${
                               revealed.budget_respected
-                                ? "border-sage/30 bg-sage-soft text-sage"
-                                : "border-clay/60 bg-clay-soft text-clay-dark"
+                                ? "text-[#3A543B]"
+                                : "text-[#9E472A]"
                             }`}
                           >
                             {revealed.budget_respected ? (
@@ -642,14 +669,14 @@ export default function ArenaView({
                               <AlertTriangle className="h-3 w-3" />
                             )}
                             {revealed.budget_respected
-                              ? "Budget Respected"
+                              ? "Cap Respected"
                               : "Over Cap"}
                           </span>
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                            className={`inline-flex items-center gap-1 ${
                               revealed.public_leaks_found === 0
-                                ? "border-sage/30 bg-sage-soft text-sage"
-                                : "border-clay/60 bg-clay-soft text-clay-dark"
+                                ? "text-[#3A543B]"
+                                : "text-[#9E472A]"
                             }`}
                           >
                             <ShieldCheck className="h-3 w-3" />
@@ -660,59 +687,122 @@ export default function ArenaView({
                         </div>
                       </div>
                     ) : (
-                      <div className="mt-3 space-y-1.5 border-t border-sand/60 pt-3">
-                        <div className="flex items-center justify-between text-sm">
-                          <span className="font-mono text-ink/45 select-none">
-                            ₹ ••••
-                          </span>
-                          <span className="text-xs font-medium text-ink/50">
-                            Constraints Sealed
-                          </span>
-                        </div>
-                        <div
-                          className="h-2.5 w-3/4 rounded bg-sand/60 blur-[1px]"
-                          aria-hidden="true"
-                        />
+                      <div className="mt-2 select-none font-mono text-[11px] tracking-wider text-[#5A5F55]/85">
+                        <span className="blur-[2px]">₹ ••••</span>
+                        <span className="mx-2">·</span>
+                        <span>CONSTRAINTS LOCKED</span>
                       </div>
                     )}
-                  </article>
+                  </li>
                 );
-              })
-            )}
-          </div>
+              })}
+            </ul>
+          )}
 
           {roomState.status === "waiting" && !autoStartDemo && (
-            <div className="space-y-3 rounded-xl border border-sand bg-ivory p-4">
+            <div className="mt-5 space-y-4">
               <button
                 type="button"
-                onClick={() => setVaultModalOpen(true)}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-ink bg-transparent px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-cream"
+                onClick={() => setVaultFormOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[#292D27] underline-offset-4 hover:underline"
               >
-                <Plus className="h-4 w-4" />
-                Seal Another Vault
+                <Plus className="h-3.5 w-3.5" />
+                {vaultFormOpen ? "Hide Vault Form" : "Seal Participant Vault"}
               </button>
 
-              <label className="flex items-center justify-between rounded-lg border border-sand bg-cream px-3 py-2 text-xs font-medium text-ink/80">
-                <span>Fast Simulated Mode (no API calls)</span>
+              {vaultFormOpen && (
+                <form
+                  onSubmit={handleSealVault}
+                  className="rule-all space-y-3 bg-[#F3ECDA] p-4"
+                >
+                  {vSealedFlash && (
+                    <p className="font-mono text-xs font-medium text-[#3A543B]">
+                      {vSealedFlash}
+                    </p>
+                  )}
+                  {vError && (
+                    <p role="alert" className="text-xs font-medium text-[#9E472A]">
+                      {vError}
+                    </p>
+                  )}
+                  <input
+                    type="text"
+                    aria-label="Display name"
+                    value={vName}
+                    onChange={(e) => setVName(e.target.value)}
+                    placeholder="Display name"
+                    className="w-full border-0 border-b border-[#292D27]/30 bg-transparent px-1 py-1.5 text-sm text-[#292D27] placeholder-[#5A5F55]/65 focus:border-[#292D27] focus:outline-none"
+                    required
+                  />
+                  <input
+                    type="number"
+                    aria-label="Max budget in INR"
+                    min={0}
+                    step={50}
+                    value={vBudget}
+                    onChange={(e) => setVBudget(e.target.value)}
+                    placeholder="Max budget (₹ / person)"
+                    className="w-full border-0 border-b border-[#292D27]/30 bg-transparent px-1 py-1.5 font-mono text-sm text-[#292D27] placeholder:font-sans placeholder:text-[#5A5F55]/65 focus:border-[#292D27] focus:outline-none"
+                    required
+                  />
+                  <input
+                    type="text"
+                    aria-label="Hard dealbreakers"
+                    value={vDealbreakers}
+                    onChange={(e) => setVDealbreakers(e.target.value)}
+                    placeholder="Dealbreakers (comma-separated)"
+                    className="w-full border-0 border-b border-[#292D27]/30 bg-transparent px-1 py-1.5 text-sm text-[#292D27] placeholder-[#5A5F55]/65 focus:border-[#292D27] focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    aria-label="Soft preferences"
+                    value={vPreferences}
+                    onChange={(e) => setVPreferences(e.target.value)}
+                    placeholder="Preferences (comma-separated)"
+                    className="w-full border-0 border-b border-[#292D27]/30 bg-transparent px-1 py-1.5 text-sm text-[#292D27] placeholder-[#5A5F55]/65 focus:border-[#292D27] focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    aria-label="Private notes"
+                    value={vNotes}
+                    onChange={(e) => setVNotes(e.target.value)}
+                    placeholder="Private note (optional)"
+                    className="w-full border-0 border-b border-[#292D27]/30 bg-transparent px-1 py-1.5 text-sm text-[#292D27] placeholder-[#5A5F55]/65 focus:border-[#292D27] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={vSubmitting}
+                    className="w-full bg-[#292D27] px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[#E9E0C7] transition-opacity hover:opacity-90 disabled:opacity-50"
+                  >
+                    {vSubmitting ? "Sealing…" : "Lock Vault"}
+                  </button>
+                </form>
+              )}
+
+              <label className="flex cursor-pointer items-center justify-between font-mono text-[11px] text-[#5A5F55]">
+                <span>Simulated mode</span>
                 <input
                   type="checkbox"
                   checked={useMock}
                   onChange={(e) => setUseMock(e.target.checked)}
-                  className="h-4 w-4 accent-ink"
+                  className="h-3.5 w-3.5 accent-[#292D27]"
                 />
               </label>
 
               <button
                 type="button"
-                disabled={starting || sealedVaults.length < 2}
+                disabled={startDisabled}
                 onClick={handleManualStart}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-clay px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-[#dc7c5f] disabled:cursor-not-allowed disabled:opacity-50"
+                className={`w-full px-4 py-2.5 text-sm font-semibold transition-opacity ${
+                  startDisabled
+                    ? "cursor-not-allowed bg-[#292D27]/20 text-[#292D27]/55"
+                    : "cursor-pointer bg-[#C1A33A] text-[#292D27] hover:opacity-90"
+                }`}
               >
-                <Play className="h-4 w-4 fill-current" />
                 {starting
                   ? "Starting…"
                   : sealedVaults.length < 2
-                  ? "Need at Least 2 Vaults"
+                  ? "Seal 2+ Vaults to Start"
                   : "Start Negotiation"}
               </button>
             </div>
@@ -723,11 +813,7 @@ export default function ArenaView({
               type="button"
               disabled={revealLoading}
               onClick={handleToggleReveal}
-              className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-colors disabled:opacity-60 ${
-                revealVisible
-                  ? "border border-ink bg-ivory text-ink hover:bg-cream"
-                  : "bg-ink text-ivory hover:bg-ink/90"
-              }`}
+              className="mt-6 inline-flex w-full items-center justify-center gap-2 bg-[#292D27] px-4 py-3 text-sm font-semibold text-[#E9E0C7] transition-opacity hover:opacity-90 disabled:opacity-55"
             >
               {revealVisible ? (
                 <>
@@ -737,208 +823,192 @@ export default function ArenaView({
               ) : (
                 <>
                   <Eye className="h-4 w-4" />
-                  {revealLoading ? "Auditing Vaults…" : "Reveal Secret Vaults"}
+                  {revealLoading ? "Auditing…" : "Reveal Secret Vaults"}
                 </>
               )}
             </button>
           )}
         </aside>
 
-        <main className="min-w-0 flex-1 space-y-5">
-          {currentProposal && (
+        <main className="min-w-0 flex-1 px-5 py-6 lg:px-10">
+          {currentProposal ? (
             <section
-              aria-label="Current proposal"
-              className="rounded-xl border border-sand bg-ivory p-5"
+              aria-label="Active proposal"
+              className="mb-8 border-l-[3px] border-[#C1A33A] bg-[#F3ECDA] px-6 py-5"
             >
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-semibold uppercase tracking-wider text-ink/55">
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] uppercase tracking-wider text-[#5A5F55]">
+                    <span>
                       {roomState.status === "consensus"
                         ? "Agreed Proposal"
-                        : "Current Proposal"}
+                        : "On the Table"}
                     </span>
-                    <span className="rounded-full border border-sand bg-cream px-2.5 py-0.5 font-mono text-xs font-medium text-ink">
-                      {currentProposal.duration_type.replace("_", " ")}
-                    </span>
-                    {currentProposal.verified ? (
-                      currentProposal.source_url ? (
-                        <a
-                          href={currentProposal.source_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded-full border border-sage/30 bg-sage-soft px-2.5 py-0.5 text-xs font-semibold text-sage hover:underline"
-                        >
-                          <BadgeCheck className="h-3.5 w-3.5" />
-                          Verified via {currentProposal.source.replace("_", " ")}
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-sage/30 bg-sage-soft px-2.5 py-0.5 text-xs font-semibold text-sage">
-                          <BadgeCheck className="h-3.5 w-3.5" />
-                          Verified via {currentProposal.source.replace("_", " ")}
-                        </span>
-                      )
-                    ) : (
-                      <span className="rounded-full border border-sand bg-cream px-2.5 py-0.5 text-xs font-medium text-ink/60">
-                        Unverified
-                      </span>
+                    <span>·</span>
+                    <span>{currentProposal.duration_type.replace("_", " ")}</span>
+                    {currentProposal.verified && (
+                      <>
+                        <span>·</span>
+                        {currentProposal.source_url ? (
+                          <a
+                            href={currentProposal.source_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 font-semibold text-[#3A543B] hover:underline"
+                          >
+                            <BadgeCheck className="h-3.5 w-3.5" />
+                            Verified · {currentProposal.source.replace("_", " ")}
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#3A543B]">
+                            <BadgeCheck className="h-3.5 w-3.5" />
+                            Verified · {currentProposal.source.replace("_", " ")}
+                          </span>
+                        )}
+                      </>
                     )}
                   </div>
 
-                  <h2 className="font-serif text-2xl font-semibold text-ink">
+                  <h2 className="mt-1.5 font-serif text-[28px] font-medium leading-tight text-[#292D27]">
                     {currentProposal.title}
                   </h2>
-                  <p className="text-sm text-ink/70">{currentProposal.location}</p>
+                  <p className="mt-0.5 text-sm text-[#5A5F55]">
+                    {currentProposal.location}
+                  </p>
                 </div>
 
                 <div className="shrink-0 text-right">
-                  <div className="font-mono text-2xl font-semibold text-ink">
+                  <p className="font-mono text-2xl font-semibold text-[#292D27]">
                     {formatInr(currentProposal.estimated_cost_per_person)}
-                  </div>
-                  <div className="text-xs text-ink/60">per person</div>
+                  </p>
+                  <p className="font-mono text-[11px] text-[#5A5F55]">
+                    / person
+                  </p>
                 </div>
               </div>
 
               {currentProposal.highlights.length > 0 && (
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {currentProposal.highlights.map((highlight) => (
-                    <span
-                      key={highlight}
-                      className="rounded-md border border-sand bg-cream px-2.5 py-1 text-xs font-medium text-ink/80"
-                    >
-                      {highlight}
-                    </span>
-                  ))}
-                </div>
+                <p className="mt-3.5 text-sm text-[#5A5F55]">
+                  {currentProposal.highlights.slice(0, 3).join("  ·  ")}
+                </p>
               )}
             </section>
+          ) : (
+            <div className="rule-b mb-6 pb-4 text-sm text-[#5A5F55]">
+              {roomState.status === "waiting"
+                ? "Seal at least two vaults or start the run to open the table."
+                : "Awaiting the opening proposal."}
+            </div>
           )}
 
           {streamError && (
             <div
               role="alert"
-              className="rounded-xl border border-clay/60 bg-clay-soft px-4 py-3 text-sm font-medium text-clay-dark"
+              className="mb-6 border-l-[3px] border-[#9E472A] bg-[#F3ECDA] px-4 py-3 text-sm font-medium text-[#9E472A]"
             >
               {streamError}
             </div>
           )}
 
-          <section aria-label="Live negotiation feed" className="space-y-3.5">
-            {feedItems.length === 0 && !activeThinking && !mediatingMessage && (
-              <div className="rounded-xl border border-dashed border-sand bg-ivory px-6 py-12 text-center">
-                <p className="font-serif text-xl font-medium text-ink">
-                  Waiting for the first turn
-                </p>
-                <p className="mt-1 text-sm text-ink/65">
-                  {sealedVaults.length < 2
-                    ? "Seal at least two private vaults in the left rail to begin."
-                    : "Start the negotiation to watch agents debate without exposing their secrets."}
-                </p>
-              </div>
-            )}
-
+          <ol
+            aria-label="Negotiation minutes"
+            className="divide-y divide-[rgba(41,45,39,0.18)]"
+          >
             {feedItems.map((item) => {
               if (item.kind === "firewall") {
                 const cats = item.event.violation_categories.join(", ");
+                const article = articleFor(cats);
                 const resolution =
                   item.event.resolved_by === "rewrite"
                     ? "rewrote the turn safely"
                     : "replaced it with a safe fallback";
                 return (
-                  <article
+                  <li
                     key={item.key}
-                    className="flex items-start gap-3 rounded-xl border border-clay bg-clay-soft px-4 py-3 text-sm text-ink"
+                    className="my-2 flex items-center gap-3 border-l-[3px] border-[#C1A33A] bg-[#C1A33A]/20 px-4 py-3 text-sm text-[#292D27]"
                   >
-                    <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-clay-dark" />
-                    <div>
-                      <p className="font-semibold text-clay-dark">
-                        Privacy Firewall Intercept
-                      </p>
-                      <p className="mt-0.5 text-[15px] text-ink/85">
-                        Blocked a leak from{" "}
-                        <span className="font-semibold">
-                          {item.event.display_name}
-                        </span>{" "}
-                        (<code className="rounded bg-ivory px-1.5 py-0.5 font-mono text-xs text-clay-dark">{cats}</code>)
-                        and {resolution}.
-                      </p>
-                    </div>
-                  </article>
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-[#292D27]" />
+                    <span>
+                      Privacy Firewall intercepted {article}{" "}
+                      <code className="font-mono text-xs font-semibold text-[#292D27]">
+                        {cats}
+                      </code>{" "}
+                      leak from{" "}
+                      <span className="font-semibold">
+                        {item.event.display_name}
+                      </span>{" "}
+                      and {resolution}.
+                    </span>
+                  </li>
                 );
               }
 
               if (item.kind === "complete") {
                 const isConsensus = item.status === "consensus";
                 return (
-                  <article
-                    key={item.key}
-                    className={`rounded-xl border p-5 ${
-                      isConsensus
-                        ? "border-sage/40 bg-sage-soft"
-                        : "border-ink/25 bg-ivory"
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div>
-                        <p
-                          className={`inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider ${
-                            isConsensus ? "text-sage" : "text-ink"
-                          }`}
-                        >
-                          {!isConsensus && (
-                            <ShieldCheck className="h-3.5 w-3.5 text-sage" />
-                          )}
-                          {isConsensus
-                            ? "Negotiation Complete · Consensus"
-                            : "No Consensus — Hard Constraints Protected"}
-                        </p>
-                        <p className="mt-1.5 text-[15px] text-ink">
-                          {item.finalSummary || finalSummary}
-                        </p>
-                        {item.finalProposal ? (
-                          <p className="mt-2 font-mono text-sm font-semibold text-ink">
-                            {item.finalProposal.title} ·{" "}
-                            {formatInr(item.finalProposal.estimated_cost_per_person)} / person
-                          </p>
-                        ) : (
-                          <p className="mt-2 text-xs font-medium text-sage">
-                            Zero private constraints were broken or exposed. Reveal the vaults to inspect why they could not overlap.
-                          </p>
-                        )}
+                  <li key={item.key} className="pt-6">
+                    {isConsensus ? (
+                      <div className="bg-[#292D27] px-6 py-6 text-[#E9E0C7]">
+                        <div className="flex flex-wrap items-start justify-between gap-4">
+                          <div className="max-w-2xl">
+                            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#C1A33A]">
+                              Agreement Reached
+                            </p>
+                            <p className="mt-2 text-[15.5px] leading-relaxed text-[#E9E0C7]/90">
+                              {item.finalSummary || finalSummary}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleToggleReveal}
+                            disabled={revealLoading}
+                            className="inline-flex shrink-0 items-center gap-2 bg-[#C1A33A] px-4 py-2.5 text-sm font-semibold text-[#292D27] transition-opacity hover:opacity-90"
+                          >
+                            <Eye className="h-4 w-4" />
+                            {revealVisible ? "Hide Vaults" : "Reveal Secret Vaults"}
+                          </button>
+                        </div>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={handleToggleReveal}
-                        disabled={revealLoading}
-                        className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-ivory transition-colors hover:bg-ink/90"
-                      >
-                        <Eye className="h-4 w-4" />
-                        {revealVisible ? "Vaults Revealed" : "Reveal Secret Vaults"}
-                      </button>
-                    </div>
-                  </article>
+                    ) : (
+                      <div className="border-l-[3px] border-[#9E472A] bg-[#F3ECDA] px-6 py-6">
+                        <div className="flex flex-wrap items-start justify-between gap-4">
+                          <div className="max-w-2xl">
+                            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#9E472A]">
+                              No Overlap — Hard Constraints Protected
+                            </p>
+                            <p className="mt-2 text-[15.5px] leading-relaxed text-[#292D27]">
+                              {item.finalSummary || finalSummary}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleToggleReveal}
+                            disabled={revealLoading}
+                            className="inline-flex shrink-0 items-center gap-2 bg-[#292D27] px-4 py-2.5 text-sm font-semibold text-[#E9E0C7] transition-opacity hover:opacity-90"
+                          >
+                            <Eye className="h-4 w-4" />
+                            {revealVisible ? "Hide Vaults" : "Reveal Secret Vaults"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </li>
                 );
               }
 
               const { move } = item;
               return (
-                <article
+                <li
                   key={item.key}
-                  className="rounded-xl border border-sand bg-ivory p-4"
+                  className="grid grid-cols-1 gap-2 py-5 sm:grid-cols-[88px_1fr] sm:gap-5"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className="font-semibold text-ink">
-                        {move.display_name}
-                      </span>
-                      <span className="font-mono text-xs text-ink/55">
-                        Round {move.round_number}
-                      </span>
-                    </div>
+                  <div className="flex items-center gap-2 sm:flex-col sm:items-start sm:gap-1">
+                    <span className="font-mono text-xs font-medium text-[#5A5F55]">
+                      R{move.round_number}
+                    </span>
                     <span
-                      className={`rounded-full border px-2.5 py-0.5 font-mono text-xs font-semibold ${actionStyle(
+                      className={`font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${actionColor(
                         move.action
                       )}`}
                     >
@@ -946,72 +1016,48 @@ export default function ArenaView({
                     </span>
                   </div>
 
-                  <p className="mt-2 text-[15px] text-ink/90">
-                    {move.public_message}
-                  </p>
-
-                  {move.proposal && (
-                    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-sand bg-cream px-3 py-2 text-xs">
-                      <span className="font-semibold text-ink">
-                        {move.proposal.title}
-                      </span>
-                      <span className="font-mono text-ink/75">
-                        {formatInr(move.proposal.estimated_cost_per_person)} / person
-                      </span>
-                      {move.proposal.verified && (
-                        <span className="inline-flex items-center gap-1 font-medium text-sage">
-                          <BadgeCheck className="h-3.5 w-3.5" />
-                          {move.proposal.source.replace("_", " ")}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </article>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#292D27]">
+                      {move.display_name}
+                    </p>
+                    <p className="mt-1 text-[15.5px] leading-relaxed text-[#292D27]/90">
+                      {move.public_message}
+                    </p>
+                    {move.proposal && (
+                      <p className="mt-2 font-mono text-xs text-[#5A5F55]">
+                        ↳ Table updated: {move.proposal.title} ·{" "}
+                        {formatInr(move.proposal.estimated_cost_per_person)}
+                      </p>
+                    )}
+                  </div>
+                </li>
               );
             })}
 
             {activeThinking && (
-              <div className="flex items-center gap-3 rounded-xl border border-sand bg-ivory px-4 py-3 text-sm text-ink/75">
-                <span className="flex items-center gap-1" aria-hidden="true">
-                  <span className="dot-1 h-2 w-2 rounded-full bg-clay" />
-                  <span className="dot-2 h-2 w-2 rounded-full bg-clay" />
-                  <span className="dot-3 h-2 w-2 rounded-full bg-clay" />
-                </span>
-                <span>
-                  <span className="font-semibold text-ink">
-                    {activeThinking.display_name}
-                  </span>
-                  &apos;s private agent is evaluating constraints (Round{" "}
-                  {activeThinking.round_number})…
-                </span>
-              </div>
+              <li className="flex items-center gap-2.5 py-4 font-mono text-xs text-[#5A5F55]">
+                <span
+                  className="pulse-dot h-2 w-2 rounded-full bg-[#C1A33A]"
+                  aria-hidden="true"
+                />
+                {activeThinking.display_name}&apos;s bot is drafting a move…
+              </li>
             )}
 
             {mediatingMessage && (
-              <div className="flex items-center gap-3 rounded-xl border border-ink/25 bg-ivory px-4 py-3 text-sm text-ink">
-                <Scale className="h-4 w-4 shrink-0 text-clay-dark" />
-                <span>{mediatingMessage}</span>
-              </div>
+              <li className="flex items-center gap-2.5 py-4 font-mono text-xs text-[#292D27]">
+                <span
+                  className="pulse-dot h-2 w-2 rounded-full bg-[#292D27]"
+                  aria-hidden="true"
+                />
+                {mediatingMessage}
+              </li>
             )}
+          </ol>
 
-            <div ref={feedEndRef} />
-          </section>
+          <div ref={feedEndRef} />
         </main>
       </div>
-
-      <VaultFormModal
-        roomId={roomId}
-        isOpen={vaultModalOpen}
-        existingVaults={sealedVaults}
-        onClose={() => setVaultModalOpen(false)}
-        onSealed={(summary) => {
-          setSealedVaults((prev) =>
-            prev.some((v) => v.user_id === summary.user_id)
-              ? prev.map((v) => (v.user_id === summary.user_id ? summary : v))
-              : [...prev, summary]
-          );
-        }}
-      />
     </div>
   );
 }

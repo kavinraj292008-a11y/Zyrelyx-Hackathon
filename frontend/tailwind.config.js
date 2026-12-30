@@ -4,23 +4,20 @@ export default {
   theme: {
     extend: {
       colors: {
-        cream: "#F5F1E9",
-        ink: "#26364A",
-        clay: {
-          DEFAULT: "#E58B70",
-          dark: "#B4563A",
-          soft: "#F7E4DC",
+        parchment: "#E9E0C7",
+        paper: "#F3ECDA",
+        ink: {
+          DEFAULT: "#292D27",
+          muted: "#5A5F55",
         },
-        sage: {
-          DEFAULT: "#2F6F5E",
-          soft: "#E4EFEA",
-        },
-        sand: "#DDD6C7",
-        ivory: "#FBF9F4",
+        brass: "#C1A33A",
+        moss: "#3A543B",
+        rust: "#9E472A",
+        hairline: "rgba(41, 45, 39, 0.18)",
       },
       fontFamily: {
-        sans: ["Inter", "system-ui", "-apple-system", "sans-serif"],
         serif: ["Newsreader", "Georgia", "Cambria", "serif"],
+        sans: ["Plus Jakarta Sans", "system-ui", "-apple-system", "sans-serif"],
         mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "monospace"],
       },
     },
