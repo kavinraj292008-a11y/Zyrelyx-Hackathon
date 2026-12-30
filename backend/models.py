@@ -138,3 +138,74 @@ class VenueCandidate(BaseModel):
     rating: Optional[float] = None
     source: VenueSource = "local_cache"
     source_url: Optional[str] = None
+
+
+class SealedVaultSummary(BaseModel):
+    """Public confirmation that a participant's vault is locked (zero private data)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str
+    display_name: str
+    vault_locked: bool = True
+
+
+class CreateRoomRequest(BaseModel):
+    """Payload to create a new negotiation room."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    topic: str = Field(min_length=1)
+    max_rounds: int = Field(default=6, ge=1, le=20)
+
+
+class StartNegotiationRequest(BaseModel):
+    """Payload to start negotiation for a room."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    use_mock: bool = False
+
+
+class LaunchDemoRequest(BaseModel):
+    """Optional payload when launching a 1-click demo preset."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    auto_start: bool = False
+    use_mock: bool = False
+
+
+class DemoPresetSummary(BaseModel):
+    """Public summary metadata for a 1-click demo preset."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    preset_id: str
+    title: str
+    topic: str
+    description: str
+    participant_names: list[str] = Field(default_factory=list)
+
+
+class VaultRevealItem(BaseModel):
+    """Post-negotiation audit entry for one participant."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    vault: SecretVault
+    budget_respected: bool
+    public_leaks_found: int = Field(ge=0)
+
+
+class RevealAuditResponse(BaseModel):
+    """Gated post-consensus / post-deadlock Reveal Toggle audit payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    room_id: str
+    status: RoomStatus
+    final_proposal: Optional[Proposal] = None
+    leaks_blocked: int = Field(ge=0)
+    zero_leaks_verified: bool
+    participants: list[VaultRevealItem] = Field(default_factory=list)
