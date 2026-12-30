@@ -5,7 +5,9 @@ import type { DemoPresetSummary, HealthResponse } from "../types";
 interface LandingViewProps {
   health: HealthResponse | null;
   wakingUp: boolean;
+  wakeAttempt: number;
   backendError: string | null;
+  onRetryConnect: () => void;
   presets: DemoPresetSummary[];
   presetsLoading: boolean;
   useMock: boolean;
@@ -20,7 +22,9 @@ interface LandingViewProps {
 export default function LandingView({
   health,
   wakingUp,
+  wakeAttempt,
   backendError,
+  onRetryConnect,
   presets,
   presetsLoading,
   useMock,
@@ -96,7 +100,11 @@ export default function LandingView({
                   className="pulse-dot h-2 w-2 rounded-full bg-[#C1A33A]"
                   aria-hidden="true"
                 />
-                <span>Waking server (~30s)…</span>
+                <span>
+                  {wakeAttempt > 1
+                    ? `Waking server (retry ${wakeAttempt})…`
+                    : "Waking server (~30s)…"}
+                </span>
               </>
             ) : (
               <>
@@ -105,6 +113,13 @@ export default function LandingView({
                   aria-hidden="true"
                 />
                 <span className="text-[#9E472A]">Backend offline</span>
+                <button
+                  type="button"
+                  onClick={onRetryConnect}
+                  className="ml-1 font-semibold text-[#292D27] underline underline-offset-2 hover:text-[#3A543B]"
+                >
+                  Retry
+                </button>
               </>
             )}
           </div>
@@ -125,9 +140,18 @@ export default function LandingView({
           {(backendError || actionError) && (
             <div
               role="alert"
-              className="mt-6 border-l-[3px] border-[#9E472A] bg-[#F3ECDA] px-4 py-2.5 text-sm text-[#9E472A]"
+              className="mt-6 flex flex-wrap items-center justify-between gap-3 border-l-[3px] border-[#9E472A] bg-[#F3ECDA] px-4 py-2.5 text-sm text-[#9E472A]"
             >
-              {actionError ?? backendError}
+              <span className="min-w-0 flex-1">{actionError ?? backendError}</span>
+              {backendError && !actionError && (
+                <button
+                  type="button"
+                  onClick={onRetryConnect}
+                  className="shrink-0 bg-[#292D27] px-3 py-1 font-mono text-xs font-medium text-[#E9E0C7] hover:bg-[#3A543B]"
+                >
+                  Retry now
+                </button>
+              )}
             </div>
           )}
 

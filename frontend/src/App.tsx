@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  API_BASE_URL,
   createRoom,
   getHealth,
   getRoom,
@@ -21,6 +22,9 @@ interface ActiveSession {
   maxRounds: number;
 }
 
+const MAX_BOOT_ATTEMPTS = 24;
+const RETRY_DELAY_MS = 4000;
+
 function setRoomUrlParam(roomId: string | null) {
   const url = new URL(window.location.href);
   if (roomId) {
@@ -31,9 +35,15 @@ function setRoomUrlParam(roomId: string | null) {
   window.history.replaceState({}, "", url.toString());
 }
 
+function formatConnectError(err: unknown): string {
+  const detail = err instanceof Error ? err.message : "Network error";
+  return `Could not reach backend API (${API_BASE_URL}): ${detail}. If using Brave Shields or an ad-blocker, allow cross-site requests and retry.`;
+}
+
 export default function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [wakingUp, setWakingUp] = useState(true);
+  const [wakeAttempt, setWakeAttempt] = useState(1);
   const [backendError, setBackendError] = useState<string | null>(null);
   const [presets, setPresets] = useState<DemoPresetSummary[]>([]);
   const [presetsLoading, setPresetsLoading] = useState(true);
@@ -43,19 +53,34 @@ export default function App() {
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [restoringRoom, setRestoringRoom] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    let retryTimer: number | null = null;
-    const MAX_ATTEMPTS = 10;
-    const RETRY_DELAY_MS = 4000;
+  const bootRunIdRef = useRef(0);
+  const retryTimerRef = useRef<number | null>(null);
+  const connectedRef = useRef(false);
+
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
+
+  const startBootstrap = useCallback(() => {
+    clearRetryTimer();
+    bootRunIdRef.current += 1;
+    const runId = bootRunIdRef.current;
+
+    setBackendError(null);
+    setWakingUp(true);
+    setPresetsLoading(true);
+    setWakeAttempt(1);
 
     async function restoreRoomFromUrl() {
       const urlRoom = new URLSearchParams(window.location.search).get("room");
-      if (!urlRoom || !active) return;
+      if (!urlRoom || bootRunIdRef.current !== runId) return;
       setRestoringRoom(true);
       try {
         const snap = await getRoom(urlRoom.toUpperCase());
-        if (!active) return;
+        if (bootRunIdRef.current !== runId) return;
         setSession({
           roomId: snap.room_id,
           snapshot: snap,
@@ -63,55 +88,97 @@ export default function App() {
           maxRounds: Math.max(6, snap.room_state.round_count),
         });
       } catch {
-        if (active) {
+        if (bootRunIdRef.current === runId) {
           setRoomUrlParam(null);
         }
       } finally {
-        if (active) {
+        if (bootRunIdRef.current === runId) {
           setRestoringRoom(false);
         }
       }
     }
 
-    async function bootstrap(attempt: number) {
+    async function attemptConnect(attempt: number) {
+      if (bootRunIdRef.current !== runId) return;
+      setWakeAttempt(attempt);
+
       try {
-        const [healthValue, presetsValue] = await Promise.all([
-          getHealth(),
-          listDemoPresets(),
-        ]);
-        if (!active) return;
+        const healthValue = await getHealth();
+        if (bootRunIdRef.current !== runId) return;
+
         setHealth(healthValue);
         setUseMock(!healthValue.llm_configured);
-        setPresets(presetsValue);
-        setPresetsLoading(false);
-        setWakingUp(false);
         setBackendError(null);
+        connectedRef.current = true;
+
+        try {
+          const presetsValue = await listDemoPresets();
+          if (bootRunIdRef.current !== runId) return;
+          setPresets(presetsValue);
+        } catch {
+          // Keep health online even if presets need one quick retry.
+          window.setTimeout(async () => {
+            if (bootRunIdRef.current !== runId) return;
+            try {
+              const retryPresets = await listDemoPresets();
+              if (bootRunIdRef.current === runId) {
+                setPresets(retryPresets);
+              }
+            } catch {
+              // Ignored; user can retry from lobby.
+            }
+          }, 1500);
+        } finally {
+          if (bootRunIdRef.current === runId) {
+            setPresetsLoading(false);
+            setWakingUp(false);
+          }
+        }
+
         await restoreRoomFromUrl();
-      } catch {
-        if (!active) return;
-        if (attempt < MAX_ATTEMPTS) {
+      } catch (err) {
+        if (bootRunIdRef.current !== runId) return;
+        if (attempt < MAX_BOOT_ATTEMPTS) {
           setWakingUp(true);
-          retryTimer = window.setTimeout(() => {
-            bootstrap(attempt + 1);
+          retryTimerRef.current = window.setTimeout(() => {
+            attemptConnect(attempt + 1);
           }, RETRY_DELAY_MS);
         } else {
           setWakingUp(false);
           setPresetsLoading(false);
-          setBackendError(
-            "Could not reach the backend API. Confirm FastAPI is running and refresh."
-          );
+          setBackendError(formatConnectError(err));
         }
       }
     }
 
-    bootstrap(1);
-    return () => {
-      active = false;
-      if (retryTimer !== null) {
-        window.clearTimeout(retryTimer);
+    attemptConnect(1);
+  }, [clearRetryTimer]);
+
+  useEffect(() => {
+    startBootstrap();
+
+    function handleOnline() {
+      if (!connectedRef.current) {
+        startBootstrap();
       }
+    }
+
+    function handleVisibility() {
+      if (document.visibilityState === "visible" && !connectedRef.current) {
+        startBootstrap();
+      }
+    }
+
+    window.addEventListener("online", handleOnline);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      bootRunIdRef.current += 1;
+      clearRetryTimer();
+      window.removeEventListener("online", handleOnline);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, []);
+  }, [startBootstrap, clearRetryTimer]);
 
   async function handleLaunchPreset(presetId: string) {
     setActionError(null);
@@ -204,7 +271,9 @@ export default function App() {
     <LandingView
       health={health}
       wakingUp={wakingUp}
+      wakeAttempt={wakeAttempt}
       backendError={backendError}
+      onRetryConnect={startBootstrap}
       presets={presets}
       presetsLoading={presetsLoading}
       useMock={useMock}
