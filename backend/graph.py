@@ -12,7 +12,9 @@ try:
         score_proposals_privately,
         to_public_move,
     )
-    from .models import Proposal, RoomState
+    from .firewall import enforce_privacy_firewall
+    from .models import Proposal, RoomState, VenueCandidate
+    from .tools import VenueGroundingService, ground_proposal
     from .vault_store import IsolatedVaultStore
 except ImportError:
     from agents import (
@@ -22,7 +24,9 @@ except ImportError:
         score_proposals_privately,
         to_public_move,
     )
-    from models import Proposal, RoomState
+    from firewall import enforce_privacy_firewall
+    from models import Proposal, RoomState, VenueCandidate
+    from tools import VenueGroundingService, ground_proposal
     from vault_store import IsolatedVaultStore
 
 
@@ -41,9 +45,12 @@ def build_negotiation_graph(
     store: IsolatedVaultStore,
     agent_llm: Any,
     mediator_llm: Any = None,
+    venue_service: Optional[VenueGroundingService] = None,
 ) -> Any:
     """Compile the cyclic LangGraph negotiation loop with `store` isolated via closure."""
     effective_mediator_llm = mediator_llm if mediator_llm is not None else agent_llm
+    effective_venue_service = venue_service if venue_service is not None else VenueGroundingService()
+    venue_cache_by_topic: dict[str, list[VenueCandidate]] = {}
 
     def agent_turn(state: NegotiationState) -> dict[str, Any]:
         room_state = state["room_state"].model_copy(deep=True)
@@ -55,14 +62,32 @@ def build_negotiation_graph(
         user_id = participant_ids[turn_index]
         acceptances = dict(state.get("acceptances", {}))
 
+        # Grounding uses strictly public topic only (never passes private vaults or budgets).
+        if room_state.topic not in venue_cache_by_topic:
+            venue_cache_by_topic[room_state.topic] = effective_venue_service.search_venues(
+                room_state.topic
+            )
+        grounded_venues = venue_cache_by_topic[room_state.topic]
+
         agent_move = run_personal_agent_turn(
             room_id=state["room_id"],
             user_id=user_id,
             public_room=room_state,
             store=store,
             llm=agent_llm,
+            grounded_venues=grounded_venues,
         )
-        public_move = to_public_move(agent_move)
+        if agent_move.proposal is not None:
+            grounded_proposal = ground_proposal(agent_move.proposal, grounded_venues)
+            agent_move = agent_move.model_copy(update={"proposal": grounded_proposal})
+
+        owner_vault = store.get_vault(state["room_id"], user_id)
+        safe_move, fw_event = enforce_privacy_firewall(agent_move, owner_vault, agent_llm)
+        if fw_event is not None:
+            room_state.leaks_blocked += 1
+            room_state.firewall_events.append(fw_event)
+
+        public_move = to_public_move(safe_move)
         room_state.public_transcript.append(public_move)
 
         if public_move.action in ("PROPOSE", "COUNTER") and public_move.proposal is not None:

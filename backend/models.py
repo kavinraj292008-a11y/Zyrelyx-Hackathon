@@ -7,6 +7,14 @@ from pydantic import BaseModel, ConfigDict, Field
 DurationType = Literal["day_trip", "overnight", "dinner", "weekend"]
 MoveAction = Literal["PROPOSE", "COUNTER", "ACCEPT", "REJECT"]
 RoomStatus = Literal["waiting", "negotiating", "mediating", "consensus", "deadlocked"]
+VenueSource = Literal["tavily", "google_places", "local_cache"]
+ProposalSource = Literal["tavily", "google_places", "local_cache", "unverified"]
+ViolationCategory = Literal[
+    "exact_budget",
+    "budget_cap_hint",
+    "secret_notes",
+    "verbatim_dealbreaker",
+]
 
 
 class SecretVault(BaseModel):
@@ -34,6 +42,9 @@ class Proposal(BaseModel):
     duration_type: DurationType
     highlights: list[str] = Field(default_factory=list)
     proposed_by: str
+    verified: bool = False
+    source: ProposalSource = "unverified"
+    source_url: Optional[str] = None
 
 
 class AgentMove(BaseModel):
@@ -63,6 +74,18 @@ class PublicMove(BaseModel):
     proposal: Optional[Proposal] = None
 
 
+class FirewallEvent(BaseModel):
+    """Publicly safe privacy firewall audit event (never stores raw leaked values)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    round_number: int = Field(ge=0)
+    user_id: str
+    display_name: str
+    violation_categories: list[ViolationCategory] = Field(default_factory=list)
+    resolved_by: Literal["rewrite", "safe_fallback"]
+
+
 class RoomState(BaseModel):
     """Strictly PUBLIC room board state. Must never store SecretVault objects."""
 
@@ -77,6 +100,7 @@ class RoomState(BaseModel):
     public_transcript: list[PublicMove] = Field(default_factory=list)
     round_count: int = Field(default=0, ge=0)
     leaks_blocked: int = Field(default=0, ge=0)
+    firewall_events: list[FirewallEvent] = Field(default_factory=list)
     status: RoomStatus = "waiting"
 
 
@@ -97,3 +121,20 @@ class PrivateScoreBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     scores: list[PrivateScore] = Field(default_factory=list)
+
+
+class VenueCandidate(BaseModel):
+    """Grounded real-world venue option returned by the venue grounding tool."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    venue_id: str
+    name: str
+    location: str
+    estimated_cost_per_person: int = Field(ge=0)
+    duration_type: DurationType
+    highlights: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    rating: Optional[float] = None
+    source: VenueSource = "local_cache"
+    source_url: Optional[str] = None

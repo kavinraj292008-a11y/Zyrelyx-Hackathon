@@ -15,6 +15,7 @@ try:
         Proposal,
         PublicMove,
         RoomState,
+        VenueCandidate,
     )
     from .vault_store import IsolatedVaultStore, build_agent_context
 except ImportError:
@@ -25,6 +26,7 @@ except ImportError:
         Proposal,
         PublicMove,
         RoomState,
+        VenueCandidate,
     )
     from vault_store import IsolatedVaultStore, build_agent_context
 
@@ -82,6 +84,7 @@ def run_personal_agent_turn(
     public_room: RoomState,
     store: IsolatedVaultStore,
     llm: ChatGoogleGenerativeAI,
+    grounded_venues: Optional[list[VenueCandidate]] = None,
 ) -> AgentMove:
     """Run one isolated Personal Agent turn using only its owner's vault and the public board."""
     context = build_agent_context(room_id, user_id, public_room, store)
@@ -99,11 +102,20 @@ def run_personal_agent_turn(
         "5. Only use action='ACCEPT' if the current proposal satisfies every hard constraint in my_private_vault.\n"
         "6. NEVER reveal exact budget numbers, max_budget_inr, hard_dealbreaker wording, or secret_notes in "
         "public_message—give polite, natural public reasons instead.\n"
-        "7. Set private_satisfaction_score (1-10) honestly for your owner; it is never shown publicly."
+        "7. When Verified Venue Options are provided, prefer picking or adapting from those real places and costs.\n"
+        "8. Set private_satisfaction_score (1-10) honestly for your owner; it is never shown publicly."
     )
+    venues_section = ""
+    if grounded_venues:
+        venues_payload = [venue.model_dump(mode="json") for venue in grounded_venues]
+        venues_section = (
+            "Verified Venue Options (prefer picking or adapting from these real places):\n"
+            f"{json.dumps(venues_payload, indent=2)}\n\n"
+        )
     human_prompt = (
         f"Your turn metadata: round_number={next_round}, user_id={user_id!r}, "
         f"display_name={display_name!r}.\n"
+        f"{venues_section}"
         f"Context JSON:\n{json.dumps(context, indent=2)}"
     )
 

@@ -1,0 +1,194 @@
+[
+  {
+    "venue_id": "mahabalipuram-day-trip",
+    "name": "Mahabalipuram Heritage & Shore Day Trip",
+    "location": "Mahabalipuram, Tamil Nadu",
+    "estimated_cost_per_person": 1650,
+    "duration_type": "day_trip",
+    "highlights": [
+      "Shore Temple sunrise & UNESCO rock carvings",
+      "Coastal beach promenade",
+      "Pure vegetarian South Indian restaurants nearby"
+    ],
+    "tags": ["chennai", "weekend", "coastal", "beach", "photography", "veg-friendly", "budget"],
+    "rating": 4.7,
+    "source": "local_cache",
+    "source_url": "https://www.tamilnadutourism.tn.gov.in/destinations/mamallapuram"
+  },
+  {
+    "venue_id": "covelong-coast-outing",
+    "name": "Covelong (Kovalam) Coast & Surf-View Day Outing",
+    "location": "Covelong, ECR, Chennai",
+    "estimated_cost_per_person": 1950,
+    "duration_type": "day_trip",
+    "highlights": [
+      "Clean surf beach & coastal cliff views",
+      "Relaxed seaside cafe with vegetarian snacks",
+      "Golden-hour photography spots"
+    ],
+    "tags": ["chennai", "weekend", "ecr", "coastal", "beach", "cafe", "photography", "veg-friendly"],
+    "rating": 4.5,
+    "source": "local_cache",
+    "source_url": "https://www.tamilnadutourism.tn.gov.in/destinations/covelong"
+  },
+  {
+    "venue_id": "besant-nagar-trail",
+    "name": "Besant Nagar Beach Trail & South Indian Veg Brunch",
+    "location": "Besant Nagar, Chennai",
+    "estimated_cost_per_person": 950,
+    "duration_type": "day_trip",
+    "highlights": [
+      "Elliot's Beach morning walk",
+      "Authentic South Indian vegetarian brunch cafes",
+      "Easy city commute with zero highway fatigue"
+    ],
+    "tags": ["chennai", "weekend", "coastal", "beach", "veg-friendly", "budget", "photography"],
+    "rating": 4.4,
+    "source": "local_cache",
+    "source_url": "https://www.tamilnadutourism.tn.gov.in/destinations/chennai"
+  },
+  {
+    "venue_id": "muttukadu-ecr-drive",
+    "name": "Muttukadu Backwaters & ECR Coastal Drive",
+    "location": "Muttukadu, ECR, Chennai",
+    "estimated_cost_per_person": 1800,
+    "duration_type": "day_trip",
+    "highlights": [
+      "Calm backwater boating views",
+      "Scenic ECR coastal drive & photo stops",
+      "Vegetarian coastal dining nearby"
+    ],
+    "tags": ["chennai", "weekend", "ecr", "coastal", "water views", "veg-friendly", "photography"],
+    "rating": 4.3,
+    "source": "local_cache",
+    "source_url": "https://www.tamilnadutourism.tn.gov.in/destinations/muttukadu"
+  },
+  {
+    "venue_id": "pondicherry-overnight",
+    "name": "Pondicherry Promenade Overnight Getaway",
+    "location": "White Town, Pondicherry",
+    "estimated_cost_per_person": 5200,
+    "duration_type": "overnight",
+    "highlights": [
+      "Rock Beach promenade walk",
+      "French Quarter architecture & cafes",
+      "Boutique overnight stay"
+    ],
+    "tags": ["chennai", "weekend", "coastal", "beach", "french quarter", "photography", "overnight"],
+    "rating": 4.8,
+    "source": "local_cache",
+    "source_url": "https://www.pondytourism.in/"
+  },
+  {
+    "venue_id": "yelagiri-weekend",
+    "name": "Yelagiri Hills Weekend Retreat",
+    "location": "Yelagiri, Tamil Nadu",
+    "estimated_cost_per_person": 4800,
+    "duration_type": "weekend",
+    "highlights": [
+      "Cool hillside viewpoints & Punganur Lake",
+      "Nature trails and overnight lodge",
+      "Quiet group campfire evening"
+    ],
+    "tags": ["chennai", "weekend", "hills", "overnight", "nature", "photography"],
+    "rating": 4.5,
+    "source": "local_cache",
+    "source_url": "https://www.tamilnadutourism.tn.gov.in/destinations/yelagiri"
+  },
+  {
+    "venue_id": "ecr-luxury-resort",
+    "name": "Luxury ECR Beach Resort Overnight",
+    "location": "East Coast Road, Chennai",
+    "estimated_cost_per_person": 6200,
+    "duration_type": "overnight",
+    "highlights": [
+      "Private beachfront lawn & pool access",
+      "Buffet breakfast & dinner included",
+      "Sea-facing overnight suites"
+    ],
+    "tags": ["chennai", "weekend", "ecr", "resort", "beach", "overnight", "luxury"],
+    "rating": 4.7,
+    "source": "local_cache",
+    "source_url": "https://www.tamilnadutourism.tn.gov.in/destinations/chennai"
+  },
+  {
+    "venue_id": "dinner-sannidhi-veg",
+    "name": "Sannidhi Courtyard Pure Veg Kitchen",
+    "location": "Alwarpet, Chennai",
+    "estimated_cost_per_person": 650,
+    "duration_type": "dinner",
+    "highlights": [
+      "100% pure vegetarian South & North Indian menu",
+      "Quiet open courtyard seating for groups",
+      "Filter coffee & traditional desserts"
+    ],
+    "tags": ["chennai", "dinner", "restaurant", "pure veg", "veg-friendly", "budget", "group"],
+    "rating": 4.6,
+    "source": "local_cache",
+    "source_url": "https://maps.google.com/?q=Alwarpet+Chennai+Vegetarian+Restaurant"
+  },
+  {
+    "venue_id": "dinner-madras-pavilion",
+    "name": "Madras Courtyard Multi-Cuisine Kitchen",
+    "location": "Nungambakkam, Chennai",
+    "estimated_cost_per_person": 1450,
+    "duration_type": "dinner",
+    "highlights": [
+      "Extensive vegetarian and grill menu",
+      "Shaded garden courtyard tables",
+      "Great for team and friend celebrations"
+    ],
+    "tags": ["chennai", "dinner", "restaurant", "multi-cuisine", "courtyard", "veg-friendly", "group"],
+    "rating": 4.5,
+    "source": "local_cache",
+    "source_url": "https://maps.google.com/?q=Nungambakkam+Chennai+Courtyard+Restaurant"
+  },
+  {
+    "venue_id": "dinner-breeze-rooftop",
+    "name": "Breeze Terrace Rooftop Cafe & Grill",
+    "location": "Adyar, Chennai",
+    "estimated_cost_per_person": 1850,
+    "duration_type": "dinner",
+    "highlights": [
+      "Open-air rooftop city & breeze views",
+      "Wood-fired pizzas, mocktails, and veg starters",
+      "Aesthetic evening lighting for photos"
+    ],
+    "tags": ["chennai", "dinner", "rooftop", "cafe", "photography", "veg-friendly", "group"],
+    "rating": 4.6,
+    "source": "local_cache",
+    "source_url": "https://maps.google.com/?q=Adyar+Chennai+Rooftop+Cafe"
+  },
+  {
+    "venue_id": "dinner-marina-coastal",
+    "name": "Marina Coastal Diner & South Indian Table",
+    "location": "Mylapore, Chennai",
+    "estimated_cost_per_person": 550,
+    "duration_type": "dinner",
+    "highlights": [
+      "Pocket-friendly coastal & tiffin classics",
+      "Quick service near the beach promenade",
+      "Separate vegetarian kitchen section"
+    ],
+    "tags": ["chennai", "dinner", "restaurant", "coastal", "budget", "veg-friendly", "group"],
+    "rating": 4.4,
+    "source": "local_cache",
+    "source_url": "https://maps.google.com/?q=Mylapore+Chennai+South+Indian+Diner"
+  },
+  {
+    "venue_id": "dinner-coromandel-lounge",
+    "name": "Coromandel Sky Lounge & Bistro",
+    "location": "Teynampet, Chennai",
+    "estimated_cost_per_person": 2200,
+    "duration_type": "dinner",
+    "highlights": [
+      "Panoramic skyline dining terrace",
+      "Curated vegetarian tasting plates & continental fare",
+      "Relaxed acoustic evening vibe"
+    ],
+    "tags": ["chennai", "dinner", "rooftop", "bistro", "photography", "veg-friendly", "group"],
+    "rating": 4.7,
+    "source": "local_cache",
+    "source_url": "https://maps.google.com/?q=Teynampet+Chennai+Sky+Lounge"
+  }
+]
